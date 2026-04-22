@@ -1,0 +1,108 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "A room in the boarding house",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "status": { "type": "string", "enum": ["available", "occupied"] },
+        "price": { "type": "number" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["ownerId", "name", "status", "price", "createdAt", "updatedAt"]
+    },
+    "Occupant": {
+      "title": "Occupant",
+      "description": "A tenant in the boarding house",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "ktpUrl": { "type": "string" },
+        "roomId": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "entryDate": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["ownerId", "name", "phone", "roomId", "status", "entryDate", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Income or expense record",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "type": { "type": "string", "enum": ["income", "expense"] },
+        "category": { "type": "string" },
+        "amount": { "type": "number" },
+        "description": { "type": "string" },
+        "date": { "type": "string" },
+        "occupantId": { "type": "string" },
+        "roomId": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "paid", "late"] },
+        "dueDate": { "type": "string" },
+        "paidDate": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["ownerId", "type", "category", "amount", "date", "status", "createdAt", "updatedAt"]
+    },
+    "Event": {
+      "title": "Event",
+      "description": "Custom calendar event",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "title": { "type": "string" },
+        "date": { "type": "string" },
+        "type": { "type": "string", "enum": ["custom", "cleaning", "maintenance"] },
+        "description": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["ownerId", "title", "date", "type", "createdAt", "updatedAt"]
+    },
+    "Inventory": {
+      "title": "Inventory",
+      "description": "Property inventory item",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "roomId": { "type": "string" },
+        "status": { "type": "string", "enum": ["good", "repair", "broken"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["ownerId", "name", "roomId", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Rooms managed by the boarding house owner."
+    },
+    "/occupants/{occupantId}": {
+      "schema": { "$ref": "#/entities/Occupant" },
+      "description": "Occupants living in the boarding house."
+    },
+    "/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Financial records of the boarding house."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/Event" },
+      "description": "Calendar events."
+    },
+    "/inventories/{inventoryId}": {
+      "schema": { "$ref": "#/entities/Inventory" },
+      "description": "Inventory items."
+    }
+  }
+}

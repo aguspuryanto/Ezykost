@@ -1,0 +1,8 @@
+{
+  "name": "Ezykost",
+  "description": "A smart boarding house management system with real-time analytics, automated WhatsApp reminders, and occupant tracking.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": []
+}

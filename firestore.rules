@@ -1,0 +1,213 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Common Primitives
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isValidId(id) { 
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); 
+    }
+    function isOwner(ownerId) { return isSignedIn() && request.auth.uid == ownerId; }
+
+    // Validation Blueprint for Room
+    function isValidRoom(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'status', 'price', 'createdAt', 'updatedAt']) 
+        && data.keys().size() == 6
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && data.status in ['available', 'occupied']
+        && data.price is number && data.price >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint for Occupant
+    function isValidOccupant(data) {
+      let isBaseValid = data.keys().hasAll(['ownerId', 'name', 'phone', 'roomId', 'status', 'entryDate', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && data.phone is string && data.phone.size() > 0 && data.phone.size() <= 20
+        && data.roomId is string && data.roomId.size() <= 128
+        && data.status in ['active', 'inactive']
+        && data.entryDate is string && data.entryDate.size() <= 30
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+      
+      let hasKtp = data.keys().hasAll(['ktpUrl']);
+      // Allow 8 keys if no ktpUrl, 9 if with ktpUrl
+      let sizeValid = (!hasKtp && data.keys().size() == 8) || (hasKtp && data.keys().size() == 9 && data.ktpUrl is string && data.ktpUrl.size() <= 500);
+
+      return isBaseValid && sizeValid;
+    }
+
+    // Validation Blueprint for Transaction
+    function isValidTransaction(data) {
+      let isBaseValid = data.keys().hasAll(['ownerId', 'type', 'category', 'amount', 'date', 'status', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && data.type in ['income', 'expense']
+        && data.category is string && data.category.size() > 0 && data.category.size() <= 100
+        && data.amount is number && data.amount >= 0
+        && data.date is string && data.date.size() <= 30
+        && data.status in ['pending', 'paid', 'late']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+
+      let hasDescription = data.keys().hasAll(['description']);
+      let hasOccupantId = data.keys().hasAll(['occupantId']);
+      let hasRoomId = data.keys().hasAll(['roomId']);
+      let hasDueDate = data.keys().hasAll(['dueDate']);
+      let hasPaidDate = data.keys().hasAll(['paidDate']);
+
+      let extraFields = (hasDescription ? 1 : 0) + (hasOccupantId ? 1 : 0) + (hasRoomId ? 1 : 0) + (hasDueDate ? 1 : 0) + (hasPaidDate ? 1 : 0);
+      let sizeValid = data.keys().size() == (8 + extraFields);
+
+      let optsValid = (!hasDescription || (data.description is string && data.description.size() <= 500))
+        && (!hasOccupantId || (data.occupantId is string && data.occupantId.size() <= 128))
+        && (!hasRoomId || (data.roomId is string && data.roomId.size() <= 128))
+        && (!hasDueDate || (data.dueDate is string && data.dueDate.size() <= 30))
+        && (!hasPaidDate || (data.paidDate is string && data.paidDate.size() <= 30));
+
+      return isBaseValid && sizeValid && optsValid;
+    }
+
+    // Validation Blueprint for Event
+    function isValidEvent(data) {
+      let isBaseValid = data.keys().hasAll(['ownerId', 'title', 'date', 'type', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 100
+        && data.date is string && data.date.size() <= 30
+        && data.type in ['custom', 'cleaning', 'maintenance']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+      let hasDesc = data.keys().hasAll(['description']);
+      let sizeValid = (!hasDesc && data.keys().size() == 6) || (hasDesc && data.keys().size() == 7 && data.description is string && data.description.size() <= 500);
+      
+      return isBaseValid && sizeValid;
+    }
+
+    // Validation Blueprint for Inventory
+    function isValidInventory(data) {
+      let isBaseValid = data.keys().hasAll(['ownerId', 'name', 'roomId', 'status', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && data.roomId is string && data.roomId.size() <= 128
+        && data.status in ['good', 'repair', 'broken']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+      let hasNotes = data.keys().hasAll(['notes']);
+      let sizeValid = (!hasNotes && data.keys().size() == 6) || (hasNotes && data.keys().size() == 7 && data.notes is string && data.notes.size() <= 500);
+      
+      return isBaseValid && sizeValid;
+    }
+
+    // Rooms Match
+    match /rooms/{roomId} {
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(roomId) && isOwner(resource.data.ownerId);
+      allow create: if isSignedIn() 
+        && isValidId(roomId)
+        && isValidRoom(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() 
+        && isValidId(roomId)
+        && isOwner(existing().ownerId)
+        && isValidRoom(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'status', 'price', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(roomId) && isOwner(existing().ownerId);
+    }
+
+    // Occupants Match
+    match /occupants/{occupantId} {
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(occupantId) && isOwner(resource.data.ownerId);
+      allow create: if isSignedIn() 
+        && isValidId(occupantId)
+        && isValidOccupant(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() 
+        && isValidId(occupantId)
+        && isOwner(existing().ownerId)
+        && isValidOccupant(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'ktpUrl', 'roomId', 'status', 'entryDate', 'updatedAt'])
+        );
+      allow delete: if isSignedIn() && isValidId(occupantId) && isOwner(existing().ownerId);
+    }
+
+    // Transactions Match
+    match /transactions/{transactionId} {
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(transactionId) && isOwner(resource.data.ownerId);
+      allow create: if isSignedIn() 
+        && isValidId(transactionId)
+        && isValidTransaction(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() 
+        && isValidId(transactionId)
+        && isOwner(existing().ownerId)
+        && isValidTransaction(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['category', 'amount', 'description', 'date', 'status', 'dueDate', 'paidDate', 'type', 'occupantId', 'roomId', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(transactionId) && isOwner(existing().ownerId);
+    }
+
+    // Events Match
+    match /events/{eventId} {
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(eventId) && isOwner(resource.data.ownerId);
+      allow create: if isSignedIn() 
+        && isValidId(eventId)
+        && isValidEvent(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() 
+        && isValidId(eventId)
+        && isOwner(existing().ownerId)
+        && isValidEvent(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'date', 'type', 'description', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(eventId) && isOwner(existing().ownerId);
+    }
+
+    // Inventories Match
+    match /inventories/{inventoryId} {
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(inventoryId) && isOwner(resource.data.ownerId);
+      allow create: if isSignedIn() 
+        && isValidId(inventoryId)
+        && isValidInventory(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() 
+        && isValidId(inventoryId)
+        && isOwner(existing().ownerId)
+        && isValidInventory(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'roomId', 'status', 'notes', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(inventoryId) && isOwner(existing().ownerId);
+    }
+  }
+}
